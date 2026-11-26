@@ -1,0 +1,12 @@
+services:
+  location-analyser:
+    build:
+      context: .
+      dockerfile: Dockerfile
+
+    container_name: location-analyser
+
+    ports:
+      - "8000:8000"
+
+    restart: unless-stopped
