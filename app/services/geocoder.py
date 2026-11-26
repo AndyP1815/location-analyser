@@ -28,8 +28,11 @@ class GeocodeResult:
 
 
 class Geocoder(Protocol):
-    def geocode(self, query: str, near: tuple[float, float]) -> GeocodeResult | None: ...
-
+    def geocode(
+        self,
+        query: str,
+        near: tuple[float, float] | None = None,
+    ) -> GeocodeResult | None: ...
 
 class NominatimGeocoder:
     def __init__(self, user_agent: str | None = None, candidates: int = 5):
@@ -57,9 +60,28 @@ class NominatimGeocoder:
         self._cache[key] = results
         return results
 
-    def geocode(self, query: str, near: tuple[float, float]) -> GeocodeResult | None:
-        """Resolve `query`; if the name is ambiguous ("Springfield"), pick the match closest to `near`."""
+    def geocode(
+            self,
+            query: str,
+            near: tuple[float, float] | None = None,
+    ) -> GeocodeResult | None:
+        """Resolve query; if ambiguous, pick the match closest to near."""
+
         results = self._search(query)
+
         if not results:
             return None
-        return min(results, key=lambda r: haversine_km(near[0], near[1], r.latitude, r.longitude))
+
+        # Without reference coordinates, use Nominatim's first result.
+        if near is None:
+            return results[0]
+
+        return min(
+            results,
+            key=lambda r: haversine_km(
+                near[0],
+                near[1],
+                r.latitude,
+                r.longitude,
+            ),
+        )
