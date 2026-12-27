@@ -7,7 +7,7 @@ services:
     container_name: location-analyser
 
     ports:
-      - "8000:8000"
+      - "8001:8000"
 
     restart: unless-stopped
 networks:
