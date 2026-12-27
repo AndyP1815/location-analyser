@@ -10,3 +10,7 @@ services:
       - "8000:8000"
 
     restart: unless-stopped
+networks:
+    shared-network:
+        external: true
+        name: shared-network

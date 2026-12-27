@@ -1,66 +1,55 @@
-"""Pull candidate place names out of free text.
 
-Uses spaCy NER when a model is installed (best quality). Otherwise falls back to a
-crude capitalised-phrase heuristic so the API still works out of the box.
-"""
+"""Extract geographical place names from Dutch and English text."""
+
 import logging
-import os
-import re
+import spacy
 from functools import lru_cache
 
 logger = logging.getLogger(__name__)
 
-PLACE_LABELS = {"GPE", "LOC", "FAC"}  # countries/cities, natural locations, buildings/landmarks
+PLACE_LABELS = {"GPE"}
 
-_CAPITALISED_PHRASE = re.compile(r"\b[A-Z][\w'’-]*(?:\s+(?:(?:of|de|der|van|la|le)\s+)?[A-Z][\w'’-]*)*")
-_SENTENCE_START = re.compile(r"(?:^|[.!?]\s+)$")
-_STOPWORDS = {
-    "I", "The", "A", "An", "And", "But", "Or", "If", "In", "On", "At", "To", "We", "He", "She",
-    "They", "It", "This", "That", "My", "Our", "Your", "Their", "Monday", "Tuesday", "Wednesday",
-    "Thursday", "Friday", "Saturday", "Sunday", "January", "February", "March", "April", "May",
-    "June", "July", "August", "September", "October", "November", "December",
-}
+@lru_cache(maxsize=2)
+def _load_nlp(language: str):
+    models = {
+        "nl": "nl_core_news_lg",
+        "en": "en_core_web_sm",
+    }
 
-
-@lru_cache(maxsize=1)
-def _load_nlp():
     try:
-        import spacy
-
-        model = os.getenv("SPACY_MODEL", "en_core_web_sm")
-        return spacy.load(model)
-    except Exception as exc:  # spaCy or the model isn't installed
-        logger.warning("spaCy unavailable (%s); using regex fallback for place extraction.", exc)
+        return spacy.load(models[language])
+    except Exception as exc:
+        logger.warning("Could not load %s model: %s", language, exc)
         return None
 
 
-def _regex_candidates(text: str) -> list[str]:
-    found = []
-    for m in _CAPITALISED_PHRASE.finditer(text):
-        phrase = re.sub(r"^The\s+", "", m.group().strip())
-        single_word = " " not in phrase
-        at_sentence_start = bool(_SENTENCE_START.search(text[: m.start()]))
-        if phrase in _STOPWORDS:
-            continue
-        if single_word and at_sentence_start:
-            continue  # "Yesterday we..." is probably not a place
-        found.append(phrase)
-    return found
+def _detect_language(text: str) -> str:
+    """Basic language detection using langdetect."""
+    from langdetect import detect
+
+    try:
+        language = detect(text)
+        return "nl" if language == "nl" else "en"
+    except Exception:
+        return "en"
 
 
 def extract_place_names(text: str) -> list[str]:
-    """Return unique candidate place names, in order of first appearance."""
-    nlp = _load_nlp()
-    if nlp is not None:
-        names = [ent.text.strip() for ent in nlp(text).ents if ent.label_ in PLACE_LABELS]
-    else:
-        names = _regex_candidates(text)
+    """Return unique geographical names in order of appearance."""
 
-    seen: set[str] = set()
-    unique = []
-    for name in names:
-        key = name.casefold()
-        if name and key not in seen:
-            seen.add(key)
-            unique.append(name)
-    return unique
+    language = _detect_language(text)
+    nlp = _load_nlp(language)
+
+    if nlp is None:
+        logger.warning("No NLP model available for language: %s", language)
+        return []
+
+    doc = nlp(text)
+
+    names = [
+        ent.text.strip()
+        for ent in doc.ents
+        if ent.label_ in PLACE_LABELS
+    ]
+
+    return list(dict.fromkeys(name for name in names if name))
